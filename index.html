@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PR Reminder 📚</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#6366f1',
+            secondary: '#8b5cf6',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    [x-cloak] { display: none !important; }
+
+    body {
+      background: #f4f3f8;
+    }
+
+    .gradient-bg {
+      background: linear-gradient(135deg, #462C7D 0%, #6b3fa0 60%, #8b5cf6 100%);
+    }
+
+    .header-glow {
+      box-shadow: 0 8px 32px rgba(70, 44, 125, 0.35);
+    }
+
+    .card-hover {
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .card-hover:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 12px 28px rgba(70,44,125,0.12);
+    }
+
+    .done-line {
+      text-decoration: line-through;
+      opacity: 0.45;
+    }
+
+    .stat-card {
+      background: white;
+      border-radius: 20px;
+      padding: 1.25rem;
+      text-align: center;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.06);
+      transition: transform 0.2s, box-shadow 0.2s;
+      position: relative;
+      overflow: hidden;
+    }
+    .stat-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 3px;
+      border-radius: 20px 20px 0 0;
+    }
+    .stat-card.total::before { background: #462C7D; }
+    .stat-card.done::before  { background: #3b82f6; }
+    .stat-card.pending::before { background: #f87171; }
+
+    .stat-card:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 10px 24px rgba(0,0,0,0.1);
+    }
+
+    .day-badge-today {
+      background: linear-gradient(135deg, #462C7D, #8b5cf6);
+      color: white;
+    }
+
+    .filter-btn-active {
+      background: linear-gradient(135deg, #462C7D, #7c3aed);
+      color: white;
+      box-shadow: 0 4px 12px rgba(70,44,125,0.3);
+    }
+
+    .pr-card {
+      background: white;
+      border-radius: 16px;
+      padding: 1rem 1.25rem;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+      transition: transform 0.2s, box-shadow 0.2s;
+      border-left: 3px solid transparent;
+    }
+    .pr-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 20px rgba(70,44,125,0.1);
+    }
+    .pr-card.done-card {
+      border-left-color: #3b82f6;
+      opacity: 0.65;
+    }
+    .pr-card.pending-card {
+      border-left-color: #462C7D;
+    }
+
+    .checkbox-done {
+      background: linear-gradient(135deg, #3b82f6, #6366f1);
+      border-color: transparent;
+    }
+
+    .add-btn {
+      background: linear-gradient(135deg, #462C7D, #7c3aed);
+      box-shadow: 0 4px 14px rgba(70,44,125,0.4);
+      transition: all 0.2s;
+    }
+    .add-btn:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 18px rgba(70,44,125,0.5);
+    }
+
+    .modal-header-gradient {
+      background: linear-gradient(135deg, #462C7D, #7c3aed);
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-gray-50 font-sans" x-data="prApp()" x-init="init()">
+
+  <!-- Header -->
+  <header class="gradient-bg text-white header-glow">
+    <div class="max-w-4xl mx-auto px-4 py-6">
+      <div class="flex items-center justify-between">
+        <div>
+          <h1 class="text-3xl font-bold tracking-tight flex items-center gap-2">
+            📚 <span>PR Reminder</span>
+          </h1>
+          <p class="text-purple-200 text-sm mt-1">Jangan sampai lupa ngerjain PR!</p>
+        </div>
+        <div class="flex items-center gap-3">
+          <!-- Sync status -->
+          <div x-show="isSyncing" class="flex items-center gap-1 text-purple-200 text-xs">
+            <svg class="w-3 h-3 animate-spin" fill="none" viewBox="0 0 24 24">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
+            </svg>
+            Syncing...
+          </div>
+          <div x-show="syncStatus === 'success' && !isSyncing" class="text-green-300 text-xs font-medium">✓ Tersimpan</div>
+          <div x-show="syncStatus === 'error' && !isSyncing" class="text-red-300 text-xs font-medium">✗ Gagal sync</div>
+
+          <!-- Sheets status badge -->
+          <div
+            :class="useSheets ? 'bg-white/20 text-white' : 'bg-white/10 text-purple-200'"
+            class="text-xs px-3 py-1.5 rounded-full font-semibold backdrop-blur-sm border border-white/20"
+          >
+            <span x-show="useSheets">🟢 Sheets</span>
+            <span x-show="!useSheets">💾 Lokal</span>
+          </div>
+
+          <!-- Setting button -->
+          <button @click="showSettingModal = true; tempScriptUrl = scriptUrl" class="bg-white/15 hover:bg-white/25 p-2.5 rounded-xl transition-all border border-white/20">
+            <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+            </svg>
+          </button>
+
+          <div class="text-right hidden sm:block">
+            <p class="text-purple-200 text-xs">Hari ini</p>
+            <p class="text-white font-semibold text-sm" x-text="todayLabel"></p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-4xl mx-auto px-4 py-8">
+
+    <!-- Summary Bar -->
+    <div class="grid grid-cols-3 gap-4 mb-8">
+      <div class="stat-card total card-hover">
+        <p class="text-3xl font-bold mb-1" style="color:#462C7D" x-text="totalPR"></p>
+        <p class="text-gray-400 text-xs font-medium uppercase tracking-wide">Total PR</p>
+      </div>
+      <div class="stat-card done card-hover">
+        <p class="text-3xl font-bold text-blue-500 mb-1" x-text="donePR"></p>
+        <p class="text-gray-400 text-xs font-medium uppercase tracking-wide">Selesai</p>
+      </div>
+      <div class="stat-card pending card-hover">
+        <p class="text-3xl font-bold text-red-400 mb-1" x-text="pendingPR"></p>
+        <p class="text-gray-400 text-xs font-medium uppercase tracking-wide">Belum Selesai</p>
+      </div>
+    </div>
+
+    <!-- Tombol Tambah PR -->
+    <div class="flex justify-between items-center mb-5">
+      <h2 class="text-lg font-bold text-gray-700">📅 PR Minggu Ini</h2>
+      <button
+        @click="showModal = true"
+        class="add-btn text-white px-5 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2"
+      >
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"/>
+        </svg>
+        Tambah PR
+      </button>
+    </div>
+
+    <!-- Filter Hari -->
+    <div class="flex gap-2 overflow-x-auto pb-2 mb-6">
+      <button
+        @click="filterDay = 'semua'"
+        :class="filterDay === 'semua' ? 'filter-btn-active' : 'bg-white text-gray-500 hover:bg-purple-50 hover:text-purple-700'"
+        class="px-4 py-2 rounded-full text-sm font-semibold shadow-sm whitespace-nowrap transition-all"
+      >
+        Semua
+      </button>
+      <template x-for="day in days" :key="day">
+        <button
+          @click="filterDay = day"
+          :class="filterDay === day ? 'filter-btn-active' : 'bg-white text-gray-500 hover:bg-purple-50 hover:text-purple-700'"
+          class="px-4 py-2 rounded-full text-sm font-semibold shadow-sm whitespace-nowrap transition-all"
+          x-text="day"
+        ></button>
+      </template>
+    </div>
+
+    <!-- List PR per Hari -->
+    <template x-for="day in filteredDays" :key="day">
+      <div class="mb-6" x-show="getPRByDay(day).length > 0 || filterDay === day">
+        <!-- Day Header -->
+        <div class="flex items-center gap-3 mb-3">
+          <div
+            :class="isToday(day) ? 'day-badge-today' : 'bg-gray-100 text-gray-500'"
+            class="px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1"
+          >
+            <span x-text="day"></span>
+            <span x-show="isToday(day)" class="ml-0.5">← Hari ini</span>
+          </div>
+          <div class="flex-1 h-px bg-gray-200"></div>
+          <span class="text-xs text-gray-400 font-medium" x-text="getPRByDay(day).length + ' PR'"></span>
+        </div>
+
+        <!-- PR Cards -->
+        <div class="space-y-2.5" x-show="getPRByDay(day).length > 0">
+          <template x-for="pr in getPRByDay(day)" :key="pr.id">
+            <div
+              class="pr-card flex items-start gap-4"
+              :class="pr.done ? 'done-card' : 'pending-card'"
+            >
+              <!-- Checkbox -->
+              <button
+                @click="toggleDone(pr.id)"
+                :class="pr.done ? 'checkbox-done' : 'border-gray-300 hover:border-purple-400 bg-white'"
+                class="mt-0.5 w-6 h-6 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all"
+              >
+                <svg x-show="pr.done" class="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/>
+                </svg>
+              </button>
+
+              <!-- Content -->
+              <div class="flex-1 min-w-0">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <p
+                      class="font-semibold text-gray-800 text-sm"
+                      :class="pr.done ? 'done-line' : ''"
+                      x-text="pr.title"
+                    ></p>
+                    <div class="flex items-center gap-2 mt-1.5 flex-wrap">
+                      <span
+                        class="text-xs px-2.5 py-0.5 rounded-full font-semibold"
+                        :style="'background:' + getSubjectColor(pr.subject) + '18; color:' + getSubjectColor(pr.subject)"
+                        x-text="pr.subject"
+                      ></span>
+                      <span x-show="pr.note" class="text-xs text-gray-400 truncate" x-text="'📝 ' + pr.note"></span>
+                    </div>
+                  </div>
+                  <!-- Delete -->
+                  <button
+                    @click="deletePR(pr.id)"
+                    class="text-gray-200 hover:text-red-400 transition-colors flex-shrink-0 p-1 rounded-lg hover:bg-red-50"
+                  >
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </template>
+        </div>
+
+        <!-- Empty state per hari -->
+        <div x-show="getPRByDay(day).length === 0" class="bg-white rounded-2xl p-6 shadow-sm text-center border border-dashed border-gray-200">
+          <p class="text-gray-400 text-sm">🎉 Tidak ada PR untuk hari ini!</p>
+        </div>
+      </div>
+    </template>
+
+    <!-- Empty state global -->
+    <div x-show="totalPR === 0 && !isLoading" class="text-center py-16">
+      <p class="text-6xl mb-4">🎒</p>
+      <p class="text-gray-500 font-medium">Belum ada PR nih!</p>
+      <p class="text-gray-400 text-sm mt-1">Klik tombol "Tambah PR" untuk mulai</p>
+    </div>
+
+    <!-- Loading state -->
+    <div x-show="isLoading" class="text-center py-16">
+      <svg class="w-10 h-10 animate-spin text-indigo-400 mx-auto mb-3" fill="none" viewBox="0 0 24 24">
+        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
+      </svg>
+      <p class="text-gray-400 text-sm">Memuat data dari Google Sheets...</p>
+    </div>
+
+  </main>
+
+  <!-- Modal Tambah PR -->
+  <div
+    x-show="showModal"
+    x-cloak
+    x-transition:enter="transition ease-out duration-200"
+    x-transition:enter-start="opacity-0"
+    x-transition:enter-end="opacity-100"
+    x-transition:leave="transition ease-in duration-150"
+    x-transition:leave-start="opacity-100"
+    x-transition:leave-end="opacity-0"
+    class="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center z-50 px-4 pb-4 sm:pb-0"
+    @click.self="showModal = false"
+  >
+    <div
+      x-show="showModal"
+      x-transition:enter="transition ease-out duration-200"
+      x-transition:enter-start="opacity-0 translate-y-4"
+      x-transition:enter-end="opacity-100 translate-y-0"
+      class="bg-white rounded-3xl p-6 w-full max-w-md shadow-2xl"
+    >
+      <div class="flex items-center justify-between mb-5">
+        <h3 class="text-lg font-bold text-gray-800">➕ Tambah PR Baru</h3>
+        <button @click="showModal = false" class="text-gray-400 hover:text-gray-600 p-1 rounded-lg hover:bg-gray-100">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <form @submit.prevent="addPR()" class="space-y-4">
+        <!-- Judul PR -->
+        <div>
+          <label class="block text-sm font-semibold text-gray-700 mb-1.5">Judul PR *</label>
+          <input
+            x-model="form.title"
+            type="text"
+            placeholder="Contoh: Soal halaman 45 no 1-10"
+            class="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:border-transparent"
+            style="--tw-ring-color: #462C7D"
+            required
+          />
+        </div>
+
+        <!-- Mata Pelajaran -->
+        <div>
+          <label class="block text-sm font-semibold text-gray-700 mb-1.5">Mata Pelajaran *</label>
+          <select
+            x-model="form.subject"
+            class="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:border-transparent"
+            required
+          >
+            <option value="">Pilih mapel...</option>
+            <template x-for="s in subjects" :key="s">
+              <option :value="s" x-text="s"></option>
+            </template>
+          </select>
+        </div>
+
+        <!-- Hari Deadline -->
+        <div>
+          <label class="block text-sm font-semibold text-gray-700 mb-1.5">Dikumpul Hari *</label>
+          <div class="grid grid-cols-3 gap-2">
+            <template x-for="day in days" :key="day">
+              <button
+                type="button"
+                @click="form.day = day"
+                :class="form.day === day ? 'text-white border-transparent' : 'bg-white text-gray-600 border-gray-200 hover:border-purple-300 hover:text-purple-700'"
+                :style="form.day === day ? 'background: linear-gradient(135deg, #462C7D, #7c3aed)' : ''"
+                class="border rounded-xl py-2 text-xs font-semibold transition-all"
+                x-text="day"
+              ></button>
+            </template>
+          </div>
+        </div>
+
+        <!-- Catatan -->
+        <div>
+          <label class="block text-sm font-semibold text-gray-700 mb-1.5">Catatan (opsional)</label>
+          <input
+            x-model="form.note"
+            type="text"
+            placeholder="Contoh: Tulis di buku, kerjakan sendiri"
+            class="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:border-transparent"
+          />
+        </div>
+
+        <!-- Submit -->
+        <button
+          type="submit"
+          class="add-btn w-full text-white py-3 rounded-xl font-bold text-sm"
+        >
+          Simpan PR
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    // ⚠️ GANTI URL INI dengan URL dari Google Apps Script kamu!
+    // Lihat panduan di bawah cara mendapatkan URL-nya
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzJMua01iQEZ96MZ7AfQAPKeIbaaPjhRfbkxZbgzMgjXCvBnUH34yHh_V11bhDPUJybnA/exec";
+
+    function prApp() {
+      return {
+        showModal: false,
+        showSettingModal: false,
+        filterDay: 'semua',
+        days: ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'],
+        subjects: [
+          'Matematika', 'Bahasa Indonesia', 'Bahasa Inggris',
+          'IPA', 'IPS', 'PKN', 'Agama', 'Seni Budaya',
+          'PJOK', 'Prakarya', 'Fisika', 'Kimia', 'Biologi',
+          'Sejarah', 'Geografi', 'Ekonomi', 'Sosiologi', 'Lainnya'
+        ],
+        subjectColors: [
+          '#6366f1', '#8b5cf6', '#ec4899', '#f59e0b',
+          '#10b981', '#3b82f6', '#ef4444', '#14b8a6',
+          '#f97316', '#84cc16', '#06b6d4', '#a855f7'
+        ],
+        prList: [],
+        form: { title: '', subject: '', day: '', note: '' },
+        todayLabel: '',
+        isLoading: false,
+        isSyncing: false,
+        syncStatus: '', // 'success' | 'error' | ''
+        useSheets: false, // true kalau sudah set URL
+        scriptUrl: '',
+        tempScriptUrl: '',
+
+        init() {
+          // Cek apakah sudah ada URL tersimpan
+          const savedUrl = localStorage.getItem('pr-script-url');
+          if (savedUrl) {
+            this.scriptUrl = savedUrl;
+            this.useSheets = true;
+          } else if (SCRIPT_URL !== "PASTE_URL_APPS_SCRIPT_DISINI") {
+            this.scriptUrl = SCRIPT_URL;
+            this.useSheets = true;
+          }
+
+          this.todayLabel = this.getTodayLabel();
+          const todayDay = this.getTodayDayName();
+          if (this.days.includes(todayDay)) {
+            this.filterDay = todayDay;
+          }
+
+          if (this.useSheets) {
+            this.loadFromSheets();
+          } else {
+            this.loadFromStorage();
+          }
+        },
+
+        // =================== GOOGLE SHEETS ===================
+
+        async loadFromSheets() {
+          this.isLoading = true;
+          try {
+            const res = await fetch(`${this.scriptUrl}?action=getAll`);
+            const json = await res.json();
+            if (json.success) {
+              this.prList = json.data;
+              // Backup ke localStorage juga
+              localStorage.setItem('pr-reminder-data', JSON.stringify(this.prList));
+            }
+          } catch (e) {
+            console.error('Gagal load dari Sheets:', e);
+            // Fallback ke localStorage
+            this.loadFromStorage();
+            this.syncStatus = 'error';
+            setTimeout(() => this.syncStatus = '', 3000);
+          }
+          this.isLoading = false;
+        },
+
+        async addPRToSheets(prData) {
+          const res = await fetch(this.scriptUrl, {
+            method: 'POST',
+            body: JSON.stringify({ action: 'add', ...prData })
+          });
+          return await res.json();
+        },
+
+        async toggleDoneInSheets(id) {
+          const res = await fetch(this.scriptUrl, {
+            method: 'POST',
+            body: JSON.stringify({ action: 'toggleDone', id })
+          });
+          return await res.json();
+        },
+
+        async deletePRFromSheets(id) {
+          const res = await fetch(this.scriptUrl, {
+            method: 'POST',
+            body: JSON.stringify({ action: 'delete', id })
+          });
+          return await res.json();
+        },
+
+        // =================== ACTIONS ===================
+
+        async addPR() {
+          if (!this.form.title || !this.form.subject || !this.form.day) return;
+
+          const newPR = {
+            id: Date.now().toString(),
+            title: this.form.title,
+            subject: this.form.subject,
+            day: this.form.day,
+            note: this.form.note,
+            done: false
+          };
+
+          // Optimistic update
+          this.prList.push(newPR);
+          this.form = { title: '', subject: '', day: '', note: '' };
+          this.showModal = false;
+
+          if (this.useSheets) {
+            this.isSyncing = true;
+            try {
+              await this.addPRToSheets(newPR);
+              this.syncStatus = 'success';
+            } catch(e) {
+              this.syncStatus = 'error';
+            }
+            this.isSyncing = false;
+            setTimeout(() => this.syncStatus = '', 2000);
+          }
+
+          this.saveToStorage();
+        },
+
+        async toggleDone(id) {
+          const pr = this.prList.find(p => p.id == id);
+          if (pr) {
+            pr.done = !pr.done;
+            this.saveToStorage();
+
+            if (this.useSheets) {
+              try {
+                await this.toggleDoneInSheets(id);
+              } catch(e) {
+                console.error('Gagal sync toggle:', e);
+              }
+            }
+          }
+        },
+
+        async deletePR(id) {
+          this.prList = this.prList.filter(p => p.id != id);
+          this.saveToStorage();
+
+          if (this.useSheets) {
+            try {
+              await this.deletePRFromSheets(id);
+            } catch(e) {
+              console.error('Gagal sync delete:', e);
+            }
+          }
+        },
+
+        async saveScriptUrl() {
+          if (!this.tempScriptUrl) return;
+          this.scriptUrl = this.tempScriptUrl;
+          this.useSheets = true;
+          localStorage.setItem('pr-script-url', this.scriptUrl);
+          this.showSettingModal = false;
+          await this.loadFromSheets();
+        },
+
+        disconnectSheets() {
+          this.useSheets = false;
+          this.scriptUrl = '';
+          localStorage.removeItem('pr-script-url');
+          this.loadFromStorage();
+          this.showSettingModal = false;
+        },
+
+        // =================== LOCAL STORAGE ===================
+
+        saveToStorage() {
+          localStorage.setItem('pr-reminder-data', JSON.stringify(this.prList));
+        },
+
+        loadFromStorage() {
+          const data = localStorage.getItem('pr-reminder-data');
+          if (data) {
+            try { this.prList = JSON.parse(data); }
+            catch(e) { this.prList = []; }
+          }
+        },
+
+        // =================== HELPERS ===================
+
+        getTodayLabel() {
+          return new Date().toLocaleDateString('id-ID', {
+            weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+          });
+        },
+
+        getTodayDayName() {
+          const dayNames = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+          return dayNames[new Date().getDay()];
+        },
+
+        isToday(day) {
+          return day === this.getTodayDayName();
+        },
+
+        get filteredDays() {
+          if (this.filterDay === 'semua') return this.days;
+          return [this.filterDay];
+        },
+
+        get totalPR() { return this.prList.length; },
+        get donePR() { return this.prList.filter(p => p.done).length; },
+        get pendingPR() { return this.prList.filter(p => !p.done).length; },
+
+        getPRByDay(day) {
+          return this.prList.filter(p => p.day === day);
+        },
+
+        getSubjectColor(subject) {
+          const idx = this.subjects.indexOf(subject) % this.subjectColors.length;
+          return this.subjectColors[idx >= 0 ? idx : 0];
+        },
+      }
+    }
+  </script>
+
+  <!-- Modal Setting Google Sheets -->
+  <div
+    x-show="showSettingModal"
+    x-cloak
+    x-transition:enter="transition ease-out duration-200"
+    x-transition:enter-start="opacity-0"
+    x-transition:enter-end="opacity-100"
+    class="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center z-50 px-4 pb-4 sm:pb-0"
+    @click.self="showSettingModal = false"
+  >
+    <div
+      x-show="showSettingModal"
+      x-transition:enter="transition ease-out duration-200"
+      x-transition:enter-start="opacity-0 translate-y-4"
+      x-transition:enter-end="opacity-100 translate-y-0"
+      class="bg-white rounded-3xl p-6 w-full max-w-md shadow-2xl"
+    >
+      <div class="flex items-center justify-between mb-5">
+        <h3 class="text-lg font-bold text-gray-800">⚙️ Pengaturan Google Sheets</h3>
+        <button @click="showSettingModal = false" class="text-gray-400 hover:text-gray-600">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Status -->
+      <div
+        :class="useSheets ? 'bg-green-50 border-green-200 text-green-700' : 'bg-gray-50 border-gray-200 text-gray-500'"
+        class="border rounded-xl p-3 mb-4 text-sm flex items-center gap-2"
+      >
+        <span x-show="useSheets">🟢 Terhubung ke Google Sheets</span>
+        <span x-show="!useSheets">⚪ Menggunakan penyimpanan lokal</span>
+      </div>
+
+      <!-- Panduan singkat -->
+      <div class="bg-indigo-50 rounded-xl p-4 mb-4 text-xs text-indigo-700 space-y-1">
+        <p class="font-semibold text-sm mb-2">📋 Cara mendapatkan URL:</p>
+        <p>1. Buka Google Sheets → buat spreadsheet baru</p>
+        <p>2. Klik menu <strong>Extensions → Apps Script</strong></p>
+        <p>3. Hapus kode default, paste isi file <code class="bg-indigo-100 px-1 rounded">apps-script.js</code></p>
+        <p>4. Klik <strong>Deploy → New deployment</strong></p>
+        <p>5. Pilih type: <strong>Web app</strong></p>
+        <p>6. Execute as: <strong>Me</strong>, Who has access: <strong>Anyone</strong></p>
+        <p>7. Klik Deploy → copy URL-nya</p>
+      </div>
+
+      <!-- Input URL -->
+      <div class="mb-4">
+        <label class="block text-sm font-medium text-gray-700 mb-1">URL Apps Script</label>
+        <input
+          x-model="tempScriptUrl"
+          type="url"
+          placeholder="https://script.google.com/macros/s/..."
+          class="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-transparent"
+        />
+      </div>
+
+      <div class="flex gap-2">
+        <button
+          @click="saveScriptUrl()"
+          :disabled="!tempScriptUrl"
+          class="flex-1 bg-indigo-500 hover:bg-indigo-600 disabled:opacity-40 text-white py-2.5 rounded-xl font-semibold text-sm transition-colors"
+        >
+          Simpan & Hubungkan
+        </button>
+        <button
+          x-show="useSheets"
+          @click="disconnectSheets()"
+          class="px-4 py-2.5 border border-red-200 text-red-400 hover:bg-red-50 rounded-xl text-sm font-medium transition-colors"
+        >
+          Putuskan
+        </button>
+      </div>
+    </div>
+  </div>
+
+</body>
+</html>
